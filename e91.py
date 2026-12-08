@@ -30,10 +30,13 @@ communication between two locations (that needs photons over a channel).
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import secrets
 from collections import defaultdict
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
 
 import numpy as np
 from qiskit import ClassicalRegister, QuantumCircuit, QuantumRegister, transpile
@@ -227,31 +230,56 @@ def h2(p: float) -> float:
 def cascade(alice: list[int], bob: list[int], qber: float, rng: np.random.Generator,
             passes: int = 4) -> tuple[list[int], int]:
     """
-    Simplified Cascade: Bob fixes his key using public parity comparisons.
-    Each parity revealed leaks one bit to Eve; we count them.
+    Cascade error correction (Brassard & Salvail). Bob fixes his key using
+    public parity comparisons with Alice. Each pass shuffles the key and splits
+    it into blocks (doubling the size each pass); a block whose parity differs
+    gets a binary search that finds and flips one error. When a bit is flipped,
+    every block containing it in the other passes is rechecked (the "cascade"),
+    which uncovers errors that were hiding in pairs.
+    Every revealed parity leaks one bit to Eve; we count them.
     Returns (corrected_bob_key, bits_leaked).
     """
     n = len(alice)
     bob = list(bob)
     leaked = 0
-    block = max(4, int(0.73 / max(qber, 0.01)))
-    for _ in range(passes):
-        perm = rng.permutation(n)                 # shared public shuffle
-        for start in range(0, n, block):
-            idx = list(perm[start:start + block])
+    k = max(4, int(0.73 / max(qber, 0.01)))
+    layers = []                                    # per pass: (blocks, block_of_bit)
+
+    def parity(key, idx):
+        return sum(key[i] for i in idx) % 2
+
+    def binary_search(idx):
+        nonlocal leaked
+        while len(idx) > 1:
+            half = idx[:len(idx) // 2]
             leaked += 1
-            if sum(alice[i] for i in idx) % 2 == sum(bob[i] for i in idx) % 2:
+            idx = half if parity(alice, half) != parity(bob, half) else idx[len(idx) // 2:]
+        return idx[0]
+
+    for p in range(passes):
+        order = np.arange(n) if p == 0 else rng.permutation(n)   # shared public shuffle
+        blocks = [list(order[s:s + k]) for s in range(0, n, k)]
+        where = np.empty(n, dtype=int)
+        for b, blk in enumerate(blocks):
+            where[blk] = b
+        layers.append((blocks, where))
+
+        queue = []
+        for b, blk in enumerate(blocks):
+            leaked += 1
+            if parity(alice, blk) != parity(bob, blk):
+                queue.append((p, b))
+        while queue:
+            lp, b = queue.pop()
+            blk = layers[lp][0][b]
+            if parity(alice, blk) == parity(bob, blk):   # already fixed; parity known, no leak
                 continue
-            # binary search for one error
-            while len(idx) > 1:
-                half = idx[:len(idx) // 2]
-                leaked += 1
-                if sum(alice[i] for i in half) % 2 != sum(bob[i] for i in half) % 2:
-                    idx = half
-                else:
-                    idx = idx[len(idx) // 2:]
-            bob[idx[0]] ^= 1
-        block *= 2
+            j = binary_search(blk)
+            bob[j] ^= 1
+            for q, (_, wh) in enumerate(layers):
+                if q != lp:
+                    queue.append((q, int(wh[j])))
+        k *= 2
     return bob, leaked
 
 
@@ -312,7 +340,7 @@ def xor(a: list[int], b: list[int]) -> list[int]:
 
 
 def rounds_needed(message: str, sample_frac: float, expected_qber: float = 0.05,
-                  margin: float = 1.4) -> int:
+                  margin: float = 2.2) -> int:
     # P(key round) = 2/9; (1 - sample_frac) survive QBER estimation;
     # then EC + PA keep roughly 1 - 2.2*h(Q) of what's left (plus a fixed overhead).
     bits = len(message.encode()) * 8 + 40
@@ -332,6 +360,7 @@ def main():
     p.add_argument("--eve", action="store_true", help="simulate an intercept-resend eavesdropper")
     p.add_argument("--sample-frac", type=float, default=0.25)
     p.add_argument("--seed", type=int)
+    p.add_argument("--json", help="save results as JSON (e.g. docs/results/latest.json)")
     args = p.parse_args()
 
     if args.mode == "ibm" and args.eve:
@@ -357,31 +386,59 @@ def main():
         print(f"Eve agrees with Alice on {eve_agree:.1%} of key bits")
 
     print("\nVERDICT:", "ACCEPT key" if r.accepted else "ABORT — possible eavesdropper or too much noise")
-    if not r.accepted:
-        return
 
-    pp_rng = rng or np.random.default_rng(secrets.randbits(64))
-    pp = post_process(r, pp_rng)
-    print("\nPost-processing")
-    print(f"  sifted key           : {pp['sifted']} bits")
-    print(f"  leaked by Cascade EC : {pp['leak_ec']} bits")
-    print(f"  leaked by verify     : {pp['leak_verify']} bits")
-    print(f"  residual errors      : {pp['residual_errors']}  (verified={pp['verified']})")
-    print(f"  final secret key     : {pp['final_len']} bits (after privacy amplification)")
-
+    pp, cipher, decrypted, note = None, None, None, ""
     m_bits = text_to_bits(args.message)
-    if not pp["verified"]:
-        print("Error correction failed verification — abort.")
-        return
-    if pp["final_len"] < len(m_bits):
-        print(f"Key too short ({pp['final_len']} < {len(m_bits)} bits). Increase --rounds.")
-        return
-    cipher = xor(m_bits, pp["alice"])
-    decrypted = bits_to_text(xor(cipher, pp["bob"]))
-    print(f"\nMessage   : {args.message!r}")
-    print(f"Ciphertext: {''.join(map(str, cipher))}")
-    print(f"Bob reads : {decrypted!r}")
+    if r.accepted:
+        pp_rng = rng or np.random.default_rng(secrets.randbits(64))
+        pp = post_process(r, pp_rng)
+        print("\nPost-processing")
+        print(f"  sifted key           : {pp['sifted']} bits")
+        print(f"  leaked by Cascade EC : {pp['leak_ec']} bits")
+        print(f"  leaked by verify     : {pp['leak_verify']} bits")
+        print(f"  residual errors      : {pp['residual_errors']}  (verified={pp['verified']})")
+        print(f"  final secret key     : {pp['final_len']} bits (after privacy amplification)")
+        if not pp["verified"]:
+            note = "Error correction failed verification — abort."
+        elif pp["final_len"] < len(m_bits):
+            note = f"Key too short ({pp['final_len']} < {len(m_bits)} bits). Increase --rounds."
+        else:
+            cipher = xor(m_bits, pp["alice"])
+            decrypted = bits_to_text(xor(cipher, pp["bob"]))
+            print(f"\nMessage   : {args.message!r}")
+            print(f"Ciphertext: {''.join(map(str, cipher))}")
+            print(f"Bob reads : {decrypted!r}")
+    if note:
+        print(note)
 
+    if args.json:
+        save_json(args.json, dict(
+            timestamp=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            mode=args.mode, backend=backend.name, eve=args.eve, rounds=rounds,
+            message=args.message, chsh_S=round(r.chsh_S, 4), qber=round(r.qber, 4),
+            chsh=[dict(pair=f"a{k[0]}b{k[1]}", n=v[0], E=v[1],
+                       ideal=round(math.cos(ALICE_ANGLES[k[0] - 1] - BOB_ANGLES[k[1] - 1]), 4))
+                  for k, v in sorted(r.chsh_counts.items())],
+            sifted=len(r.alice_key) + r.sample_size, sample=r.sample_size,
+            after_check=len(r.alice_key), accepted=r.accepted,
+            leak_ec=pp["leak_ec"] if pp else None,
+            residual_errors=pp["residual_errors"] if pp else None,
+            final_key=pp["final_len"] if pp else 0,
+            ciphertext="".join(map(str, cipher)) if cipher else None,
+            decrypted=decrypted, note=note,
+        ))
+
+
+def save_json(path: str, record: dict, keep: int = 50) -> None:
+    """Write latest run to <path> and append it to history.json beside it."""
+    out = Path(path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(record, indent=2))
+    hist_path = out.parent / "history.json"
+    history = json.loads(hist_path.read_text()) if hist_path.exists() else []
+    history = ([record] + history)[:keep]
+    hist_path.write_text(json.dumps(history, indent=2))
+    print(f"\nSaved results to {out} and {hist_path}")
 
 if __name__ == "__main__":
     main()

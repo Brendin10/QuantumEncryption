@@ -1,0 +1,86 @@
+name: Run E91 protocol
+
+# Start it from the Actions tab: Actions → Run E91 protocol → Run workflow.
+# Results are saved to docs/results/ and show up on the GitHub Pages site.
+on:
+  workflow_dispatch:
+    inputs:
+      message:
+        description: "Message to encrypt"
+        default: "HELLO BOB"
+      mode:
+        description: "Where to run"
+        type: choice
+        options: [ideal, noisy, ibm]
+        default: noisy
+      backend:
+        description: "Noise model (e.g. FakeBrisbane) or IBM device name; blank = default"
+        default: ""
+      eve:
+        description: "Simulate an eavesdropper"
+        type: boolean
+        default: false
+      rounds:
+        description: "Bell pairs (blank = sized to the message)"
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: e91-results
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install qiskit qiskit-aer qiskit-ibm-runtime numpy
+
+      - name: Save IBM Quantum account
+        if: inputs.mode == 'ibm'
+        env:
+          IBM_QUANTUM_TOKEN: ${{ secrets.IBM_QUANTUM_TOKEN }}
+          IBM_QUANTUM_INSTANCE: ${{ secrets.IBM_QUANTUM_INSTANCE }}
+        run: |
+          python - <<'PY'
+          import os
+          from qiskit_ibm_runtime import QiskitRuntimeService
+          QiskitRuntimeService.save_account(
+              channel="ibm_quantum_platform",
+              token=os.environ["IBM_QUANTUM_TOKEN"],
+              instance=os.environ["IBM_QUANTUM_INSTANCE"] or None,
+              set_as_default=True, overwrite=True)
+          PY
+
+      - name: Run E91
+        env:
+          MESSAGE: ${{ inputs.message }}
+          MODE: ${{ inputs.mode }}
+          BACKEND: ${{ inputs.backend }}
+          EVE: ${{ inputs.eve }}
+          ROUNDS: ${{ inputs.rounds }}
+        run: |
+          args=(--message "$MESSAGE" --mode "$MODE" --json docs/results/latest.json)
+          [ -n "$BACKEND" ] && args+=(--backend "$BACKEND")
+          [ "$EVE" = "true" ] && args+=(--eve)
+          [ -n "$ROUNDS" ] && args+=(--rounds "$ROUNDS")
+          python e91.py "${args[@]}" | tee run.log
+          echo '```' >> "$GITHUB_STEP_SUMMARY"; cat run.log >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save results to the repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/results
+          git commit -m "E91 results: ${{ inputs.mode }} eve=${{ inputs.eve }}" || exit 0
+          git pull --rebase
+          git push

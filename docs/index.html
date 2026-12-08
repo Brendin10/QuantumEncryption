@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E91 Quantum Key Distribution</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f7f7f5; --surface-1: #ffffff; --border: #e4e4e0;
+    --text-primary: #191919; --text-secondary: #666666; --grid: #ececec;
+    --series-1: #257de0; --series-2: #f47230;
+    --good: #0b7a2a; --good-bg: #e8f5ec; --critical: #c0262d; --critical-bg: #fdecec;
+    --accent: #3b2db3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --bg: #111111; --surface-1: #191919; --border: #2e2e2e;
+      --text-primary: #efefef; --text-secondary: #9c9c9c; --grid: #2a2a2a;
+      --series-1: #338ced; --series-2: #e76624;
+      --good: #3ec46a; --good-bg: #13291b; --critical: #f06b6f; --critical-bg: #331616;
+      --accent: #9887ef;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text-primary);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 32px 20px 60px; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  h2 { font-size: 18px; margin: 0 0 12px; }
+  .sub { color: var(--text-secondary); margin: 0 0 24px; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 18px; }
+  .grid { display: grid; gap: 16px; }
+  .layout { grid-template-columns: 280px 1fr; align-items: start; }
+  .two { grid-template-columns: 1fr 1fr; }
+  .four { grid-template-columns: repeat(4, 1fr); }
+  @media (max-width: 860px) { .layout, .two { grid-template-columns: 1fr; } .four { grid-template-columns: 1fr 1fr; } }
+  label { display: block; font-size: 13px; color: var(--text-secondary); margin: 12px 0 4px; }
+  input[type=text], input[type=number] { width: 100%; padding: 8px 10px; border: 1px solid var(--border);
+      border-radius: 6px; background: var(--bg); color: var(--text-primary); font: inherit; }
+  input[type=range] { width: 100%; }
+  .toggle { display: flex; align-items: center; gap: 8px; margin-top: 14px; color: var(--text-primary); font-size: 14px; }
+  button { margin-top: 18px; width: 100%; padding: 10px; border: 0; border-radius: 6px;
+           background: var(--accent); color: #fff; font: 600 15px system-ui, sans-serif; cursor: pointer; }
+  button:hover { filter: brightness(1.1); }
+  .hint { font-size: 12px; color: var(--text-secondary); margin-top: 4px; }
+  .metric .k { font-size: 13px; color: var(--text-secondary); }
+  .metric .v { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .metric .h { font-size: 12px; color: var(--text-secondary); }
+  .banner { border-radius: 8px; padding: 10px 14px; margin: 16px 0; font-weight: 500; }
+  .banner.good { background: var(--good-bg); color: var(--good); }
+  .banner.bad { background: var(--critical-bg); color: var(--critical); }
+  .legend { display: flex; gap: 16px; font-size: 13px; color: var(--text-secondary); margin-bottom: 6px; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+  svg text { fill: var(--text-secondary); font: 12px system-ui, sans-serif; }
+  .caption { font-size: 13px; color: var(--text-secondary); margin-top: 8px; }
+  .msg { display: grid; grid-template-columns: 1fr 1.4fr 1fr; gap: 12px; }
+  @media (max-width: 860px) { .msg { grid-template-columns: 1fr; } }
+  .box { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 10px;
+         font-family: ui-monospace, Consolas, monospace; font-size: 13px; overflow-wrap: anywhere; min-height: 60px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); }
+  th { color: var(--text-secondary); font-weight: 500; font-size: 13px; }
+  .pill { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
+  .pill.good { background: var(--good-bg); color: var(--good); }
+  .pill.bad { background: var(--critical-bg); color: var(--critical); }
+  #tip { position: fixed; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border);
+         border-radius: 6px; padding: 6px 9px; font-size: 13px; box-shadow: 0 4px 14px rgba(0,0,0,.12); display: none; z-index: 10; }
+  section { margin-top: 28px; }
+  details summary { cursor: pointer; color: var(--text-secondary); }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>E91 Quantum Key Distribution</h1>
+  <p class="sub">Entangled pairs → random measurement angles → Bell test → secret key → encrypted message.
+    <a href="https://github.com/Brendin10/QuantumEncryption">Source on GitHub</a></p>
+
+  <div class="grid layout">
+    <div class="card">
+      <h2>Try it</h2>
+      <label for="message">Message</label>
+      <input id="message" type="text" value="HELLO BOB" maxlength="200">
+      <label for="pairs">Bell pairs</label>
+      <input id="pairs" type="number" min="100" max="100000" step="100">
+      <div class="hint">Auto-sized to the message. More pairs → longer key.</div>
+      <label for="noise">Hardware noise: <span id="noiseVal">0%</span></label>
+      <input id="noise" type="range" min="0" max="40" value="0">
+      <div class="hint">About 8–12% is typical of today's IBM chips.</div>
+      <label class="toggle"><input id="eve" type="checkbox"> Eavesdropper (Eve) is listening</label>
+      <button id="run">Run protocol</button>
+      <div class="hint" style="margin-top:10px">This runs in your browser using the exact quantum
+        probabilities for a Bell pair. Real Qiskit and IBM runs are listed further down.</div>
+    </div>
+
+    <div>
+      <div class="grid four">
+        <div class="card metric"><div class="k">Bell score S</div><div class="v" id="mS">–</div><div class="h">needs &gt; 2 · ideal 2.83</div></div>
+        <div class="card metric"><div class="k">Error rate (QBER)</div><div class="v" id="mQ">–</div><div class="h">needs &lt; 11%</div></div>
+        <div class="card metric"><div class="k">Final secret key</div><div class="v" id="mK">–</div><div class="h">bits</div></div>
+        <div class="card metric"><div class="k">Verdict</div><div class="v" id="mV">–</div><div class="h" id="mVh">&nbsp;</div></div>
+      </div>
+      <div id="banner" class="banner" style="display:none"></div>
+
+      <div class="grid two">
+        <div class="card">
+          <h2>Bell test correlations</h2>
+          <div class="legend"><span><span class="sw" style="background:var(--series-1)"></span>Measured</span>
+            <span><span class="sw" style="background:var(--series-2)"></span>Quantum ideal</span></div>
+          <svg id="chsh" width="100%" viewBox="0 0 420 240" role="img" aria-label="Bell test correlations"></svg>
+          <div class="caption">How strongly Alice's and Bob's results agree (+1) or disagree (−1) for each pair of
+            angles. Eve or noise pulls the bars toward 0.</div>
+        </div>
+        <div class="card">
+          <h2>Where the qubits go</h2>
+          <svg id="funnel" width="100%" viewBox="0 0 420 240" role="img" aria-label="Bits surviving each stage"></svg>
+          <div class="caption">About 2 in 9 pairs have matching angles. Some bits are spent checking for errors,
+            and privacy amplification shrinks the rest.</div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:16px">
+        <h2>Message</h2>
+        <div class="msg">
+          <div><label>Alice sends</label><div class="box" id="oA"></div></div>
+          <div><label>Ciphertext on the wire</label><div class="box" id="oC"></div></div>
+          <div><label>Bob reads</label><div class="box" id="oB"></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <section class="card">
+    <h2>Real Qiskit runs</h2>
+    <p class="caption" style="margin-top:0">Run by the GitHub Action on the Qiskit simulator, an IBM noise model, or real
+      IBM quantum hardware. To add one: <b>Actions → Run E91 protocol → Run workflow</b>.</p>
+    <div id="runs"><p class="caption">Loading…</p></div>
+  </section>
+
+  <section class="card">
+    <details>
+      <summary>How it works</summary>
+      <ol>
+        <li>A source makes Bell pairs (|00⟩ + |11⟩)/√2. One qubit goes to Alice, one to Bob.</li>
+        <li>Each round, Alice measures at a random angle from {0, π/4, π/2} and Bob from {π/4, π/2, 3π/4}.</li>
+        <li>They announce angles (never results). Rounds with identical angles become the raw key.</li>
+        <li>Four other angle combinations form the CHSH Bell test. Only real entanglement scores above 2.</li>
+        <li>They sacrifice 25% of the key to measure the error rate, then fix errors (Cascade),
+          verify, and shrink the key with privacy amplification.</li>
+        <li>The final key encrypts the message as a one-time pad (XOR).</li>
+      </ol>
+    </details>
+  </section>
+</main>
+<div id="tip"></div>
+
+<script>
+// ---------------- Protocol constants (match e91.py) ----------------
+const PI = Math.PI;
+const A = [0, PI / 4, PI / 2];
+const B = [PI / 4, PI / 2, 3 * PI / 4];
+const EVE = [0, PI / 2];
+const KEY = new Set(["1,0", "2,1"]);
+const CHSH = [[0, 0, +1], [0, 2, -1], [2, 0, +1], [2, 2, +1]];
+const S_MIN = 2, Q_MAX = 0.11, SAMPLE = 0.25;
+
+const rnd = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
+const ri = n => Math.floor(rnd() * n);
+const h2 = p => (p <= 0 || p >= 1) ? 0 : -p * Math.log2(p) - (1 - p) * Math.log2(1 - p);
+const shuffle = arr => { for (let i = arr.length - 1; i > 0; i--) { const j = ri(i + 1); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; };
+
+// One Bell-pair round. Returns [aliceBit, bobBit]. Outcome bit 0 = +1, bit 1 = -1.
+// Exact statistics for |Phi+> measured along cos(t)Z + sin(t)X:  P(same) = (1 + cos(ta - tb)) / 2.
+function round(ta, tb, eve, noise) {
+  if (rnd() < noise) return [ri(2), ri(2)];            // depolarized pair: random outcomes
+  if (eve) {
+    // Intercept-resend: Eve measures Bob's qubit; both qubits collapse along her angle.
+    const te = EVE[ri(2)], e = ri(2);
+    const a = rnd() < (1 + Math.cos(ta - te)) / 2 ? e : 1 - e;
+    const b = rnd() < (1 + Math.cos(tb - te)) / 2 ? e : 1 - e;
+    return [a, b];
+  }
+  const a = ri(2);
+  return [a, rnd() < (1 + Math.cos(ta - tb)) / 2 ? a : 1 - a];
+}
+
+// Cascade error correction: shuffle, compare block parities, binary-search errors,
+// and when a bit flips, recheck its blocks in every other pass (the "cascade").
+function cascade(alice, bob, q, passes = 4) {
+  bob = bob.slice(); let leaked = 0;
+  const n = alice.length; let k = Math.max(4, Math.floor(0.73 / Math.max(q, 0.01)));
+  const par = (key, idx) => idx.reduce((s, i) => s ^ key[i], 0);
+  const search = idx => {
+    while (idx.length > 1) {
+      const half = idx.slice(0, idx.length >> 1); leaked++;
+      idx = par(alice, half) !== par(bob, half) ? half : idx.slice(idx.length >> 1);
+    }
+    return idx[0];
+  };
+  const layers = [];
+  for (let p = 0; p < passes; p++) {
+    const order = p === 0 ? [...Array(n).keys()] : shuffle([...Array(n).keys()]);
+    const blocks = [], where = new Array(n);
+    for (let s = 0; s < n; s += k) { const blk = order.slice(s, s + k); blk.forEach(i => where[i] = blocks.length); blocks.push(blk); }
+    layers.push({ blocks, where });
+    const queue = [];
+    blocks.forEach((blk, b) => { leaked++; if (par(alice, blk) !== par(bob, blk)) queue.push([p, b]); });
+    while (queue.length) {
+      const [lp, b] = queue.pop(), blk = layers[lp].blocks[b];
+      if (par(alice, blk) === par(bob, blk)) continue;
+      const j = search(blk); bob[j] ^= 1;
+      layers.forEach((L, qi) => { if (qi !== lp) queue.push([qi, L.where[j]]); });
+    }
+    k *= 2;
+  }
+  return [bob, leaked];
+}
+
+function verify(a, b, checks = 20) {
+  for (let c = 0; c < checks; c++) {
+    let pa = 0, pb = 0;
+    for (let i = 0; i < a.length; i++) if (ri(2)) { pa ^= a[i]; pb ^= b[i]; }
+    if (pa !== pb) return false;
+  }
+  return true;
+}
+
+function toeplitz(key, m, seed) {
+  const n = key.length, out = [];
+  for (let i = 0; i < m; i++) { let v = 0; for (let j = 0; j < n; j++) v ^= seed[i - j + n - 1] & key[j]; out.push(v); }
+  return out;
+}
+
+const textBits = s => [...new TextEncoder().encode(s)].flatMap(b => [...b.toString(2).padStart(8, "0")].map(Number));
+const bitsText = bits => { const out = []; for (let i = 0; i + 8 <= bits.length; i += 8) out.push(parseInt(bits.slice(i, i + 8).join(""), 2)); return new TextDecoder().decode(new Uint8Array(out)); };
+const roundsNeeded = (msg, q) => Math.ceil((new TextEncoder().encode(msg).length * 8 + 40) /
+  ((2 / 9) * (1 - SAMPLE) * Math.max(0.15, 1 - 2.2 * h2(q))) * 2.2 / 100) * 100;
+
+function runE91(n, eve, noise) {
+  const aC = [], bC = [], aB = [], bB = [];
+  for (let i = 0; i < n; i++) {
+    const a = ri(3), b = ri(3), [x, y] = round(A[a], B[b], eve, noise);
+    aC.push(a); bC.push(b); aB.push(x); bB.push(y);
+  }
+  const chsh = []; let S = 0;
+  for (const [ai, bi, sign] of CHSH) {
+    let sum = 0, cnt = 0;
+    for (let i = 0; i < n; i++) if (aC[i] === ai && bC[i] === bi) { sum += (1 - 2 * aB[i]) * (1 - 2 * bB[i]); cnt++; }
+    const E = cnt ? sum / cnt : 0; S += sign * E;
+    chsh.push({ pair: `a${ai + 1}·b${bi + 1}`, n: cnt, E, ideal: Math.cos(A[ai] - B[bi]) });
+  }
+  const keyIdx = shuffle([...Array(n).keys()].filter(i => KEY.has(`${aC[i]},${bC[i]}`)));
+  const ns = Math.max(1, Math.floor(keyIdx.length * SAMPLE));
+  const sample = keyIdx.slice(0, ns), keep = keyIdx.slice(ns).sort((x, y) => x - y);
+  const qber = sample.filter(i => aB[i] !== bB[i]).length / sample.length;
+  const r = { n, S, chsh, qber, sifted: keyIdx.length, afterCheck: keep.length, accepted: Math.abs(S) > S_MIN && qber < Q_MAX };
+  if (!r.accepted) return r;
+  const ka = keep.map(i => aB[i]), kb = keep.map(i => bB[i]), q = Math.max(qber, 0.01);
+  const [kbc, leak] = cascade(ka, kb, q);
+  const ok = verify(ka, kbc);
+  const m = Math.floor(ka.length * (1 - h2(q)) - leak - 20 - 10);
+  r.leak = leak; r.verified = ok;
+  r.finalLen = ok && m > 0 ? m : 0;
+  if (r.finalLen) {
+    const seed = Array.from({ length: ka.length + m - 1 }, () => ri(2));
+    r.keyA = toeplitz(ka, m, seed); r.keyB = toeplitz(kbc, m, seed);
+  }
+  return r;
+}
+
+// ---------------- Charts ----------------
+const tip = document.getElementById("tip");
+const NS = "http://www.w3.org/2000/svg";
+function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent && parent.appendChild(e); return e; }
+function hover(node, html) {
+  node.addEventListener("mousemove", ev => { tip.innerHTML = html; tip.style.display = "block"; tip.style.left = ev.clientX + 12 + "px"; tip.style.top = ev.clientY + 12 + "px"; });
+  node.addEventListener("mouseleave", () => tip.style.display = "none");
+}
+// Bar with rounded data-end, square at baseline
+function bar(svg, x, y0, w, y1, fill) {
+  const r = Math.min(4, Math.abs(y1 - y0)), up = y1 < y0;
+  const top = Math.min(y0, y1), bot = Math.max(y0, y1);
+  const d = up
+    ? `M${x},${bot} V${top + r} Q${x},${top} ${x + r},${top} H${x + w - r} Q${x + w},${top} ${x + w},${top + r} V${bot} Z`
+    : `M${x},${top} H${x + w} V${bot - r} Q${x + w},${bot} ${x + w - r},${bot} H${x + r} Q${x},${bot} ${x},${bot - r} Z`;
+  return el("path", { d, fill }, svg);
+}
+
+function drawChsh(data) {
+  const svg = document.getElementById("chsh"); svg.innerHTML = "";
+  const L = 40, R = 410, T = 12, Bm = 210, y = v => T + (1 - v) / 2 * (Bm - T);
+  for (const v of [1, 0.5, 0, -0.5, -1]) {
+    el("line", { x1: L, x2: R, y1: y(v), y2: y(v), stroke: v === 0 ? "var(--text-secondary)" : "var(--grid)", "stroke-width": 1 }, svg);
+    el("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" }, svg).textContent = v;
+  }
+  const gw = (R - L) / data.length, bw = 26;
+  data.forEach((d, i) => {
+    const cx = L + gw * i + gw / 2;
+    const m = bar(svg, cx - bw - 1, y(0), bw, y(d.E), "var(--series-1)");
+    const id = bar(svg, cx + 1, y(0), bw, y(d.ideal), "var(--series-2)");
+    const hit = el("rect", { x: cx - bw - 6, y: T, width: bw * 2 + 12, height: Bm - T, fill: "transparent" }, svg);
+    hover(hit, `<b>${d.pair}</b><br>Measured ${d.E >= 0 ? "+" : ""}${d.E.toFixed(3)}<br>Ideal ${d.ideal >= 0 ? "+" : ""}${d.ideal.toFixed(3)}<br>${d.n} rounds`);
+    el("text", { x: cx, y: 230, "text-anchor": "middle" }, svg).textContent = d.pair;
+  });
+}
+
+function drawFunnel(stages) {
+  const svg = document.getElementById("funnel"); svg.innerHTML = "";
+  const L = 130, R = 360, max = Math.max(...stages.map(s => s[1]), 1), rowH = 52;
+  stages.forEach(([name, v], i) => {
+    const yy = 14 + i * rowH, w = (R - L) * v / max;
+    el("text", { x: L - 10, y: yy + 19, "text-anchor": "end" }, svg).textContent = name;
+    if (v > 0) {
+      const p = el("path", { d: `M${L},${yy} H${L + w - Math.min(4, w)} Q${L + w},${yy} ${L + w},${yy + Math.min(4, w)} V${yy + 28 - Math.min(4, w)} Q${L + w},${yy + 28} ${L + w - Math.min(4, w)},${yy + 28} H${L} Z`, fill: "var(--series-1)" }, svg);
+      hover(p, `<b>${name}</b><br>${v.toLocaleString()} bits`);
+    }
+    const t = el("text", { x: L + w + 6, y: yy + 19 }, svg); t.textContent = v.toLocaleString();
+    t.style.fill = "var(--text-primary)";
+  });
+}
+
+// ---------------- UI ----------------
+const $ = id => document.getElementById(id);
+const noiseFrac = () => +$("noise").value / 100;
+function autoPairs() { $("pairs").value = roundsNeeded($("message").value || " ", Math.max(0.05, noiseFrac() / 2)); }
+$("noise").oninput = () => { $("noiseVal").textContent = $("noise").value + "%"; autoPairs(); };
+$("message").oninput = autoPairs;
+autoPairs();
+
+function run() {
+  const msg = $("message").value, eve = $("eve").checked;
+  const n = Math.min(100000, Math.max(100, +$("pairs").value || 100));
+  const r = runE91(n, eve, noiseFrac());
+  $("mS").textContent = r.S.toFixed(3);
+  $("mQ").textContent = (r.qber * 100).toFixed(1) + "%";
+  $("mK").textContent = r.finalLen || 0;
+  const bits = textBits(msg);
+  const banner = $("banner"); banner.style.display = "block";
+  let sent = false;
+  if (!r.accepted) {
+    const why = [];
+    if (Math.abs(r.S) <= S_MIN) why.push("Bell score is not above 2");
+    if (r.qber >= Q_MAX) why.push("error rate is above 11%");
+    banner.className = "banner bad";
+    banner.textContent = "✕ Key rejected: " + why.join(" and ") + (eve ? ". Eve was detected." : ". Too much noise.");
+    $("mV").textContent = "ABORT"; $("mV").style.color = "var(--critical)";
+  } else if (r.finalLen < bits.length) {
+    banner.className = "banner bad";
+    banner.textContent = `✕ Key passed the checks but has only ${r.finalLen} bits; the message needs ${bits.length}. Add more Bell pairs.`;
+    $("mV").textContent = "SHORT"; $("mV").style.color = "var(--critical)";
+  } else {
+    banner.className = "banner good";
+    banner.textContent = "✓ No eavesdropper detected. Key accepted and message sent.";
+    $("mV").textContent = "ACCEPT"; $("mV").style.color = "var(--good)";
+    sent = true;
+  }
+  $("mVh").textContent = eve ? "Eve was listening" : "no eavesdropper";
+  drawChsh(r.chsh);
+  drawFunnel([["Bell pairs", r.n], ["Matching angles", r.sifted], ["After error check", r.afterCheck], ["Final secret key", r.finalLen || 0]]);
+  $("oA").textContent = msg;
+  if (sent) {
+    const c = bits.map((b, i) => b ^ r.keyA[i]);
+    $("oC").textContent = c.join("");
+    $("oB").textContent = bitsText(c.map((b, i) => b ^ r.keyB[i]));
+  } else {
+    $("oC").textContent = "—"; $("oB").textContent = "Not sent: no usable key.";
+  }
+}
+$("run").onclick = run;
+run();
+
+// ---------------- Real runs from the GitHub Action ----------------
+fetch("results/history.json", { cache: "no-store" })
+  .then(r => r.ok ? r.json() : Promise.reject())
+  .then(rows => {
+    if (!rows.length) throw 0;
+    const label = { ideal: "Ideal simulator", noisy: "IBM noise model", ibm: "IBM hardware" };
+    $("runs").innerHTML = `<table><thead><tr><th>When (UTC)</th><th>Where</th><th>Eve</th><th>Pairs</th>
+      <th>Bell S</th><th>QBER</th><th>Key bits</th><th>Result</th><th>Bob read</th></tr></thead><tbody>${rows.map(r => `
+      <tr><td>${r.timestamp.replace("T", " ").replace("+00:00", "")}</td>
+      <td>${label[r.mode] || r.mode}<br><span class="hint">${r.backend}</span></td>
+      <td>${r.eve ? "Yes" : "No"}</td><td>${r.rounds.toLocaleString()}</td>
+      <td>${r.chsh_S.toFixed(3)}</td><td>${(r.qber * 100).toFixed(1)}%</td><td>${r.final_key}</td>
+      <td><span class="pill ${r.accepted ? "good" : "bad"}">${r.accepted ? "✓ Accept" : "✕ Abort"}</span></td>
+      <td>${r.decrypted ? r.decrypted.replace(/</g, "&lt;") : "—"}</td></tr>`).join("")}</tbody></table>`;
+  })
+  .catch(() => { $("runs").innerHTML = '<p class="caption">No runs yet. Start one from the Actions tab.</p>'; });
+</script>
+</body>
+</html>

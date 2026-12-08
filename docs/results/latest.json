@@ -1,0 +1,46 @@
+{
+  "timestamp": "2026-12-08T15:31:00+00:00",
+  "mode": "noisy",
+  "backend": "aer_simulator_from(fake_brisbane)",
+  "eve": false,
+  "rounds": 3997,
+  "message": "HELLO BOB",
+  "chsh_S": 2.4709,
+  "qber": 0.0513,
+  "chsh": [
+    {
+      "pair": "a1b1",
+      "n": 414,
+      "E": 0.604,
+      "ideal": 0.7071
+    },
+    {
+      "pair": "a1b3",
+      "n": 400,
+      "E": -0.62,
+      "ideal": -0.7071
+    },
+    {
+      "pair": "a3b1",
+      "n": 424,
+      "E": 0.66,
+      "ideal": 0.7071
+    },
+    {
+      "pair": "a3b3",
+      "n": 450,
+      "E": 0.587,
+      "ideal": 0.7071
+    }
+  ],
+  "sifted": 937,
+  "sample": 234,
+  "after_check": 703,
+  "accepted": true,
+  "leak_ec": 299,
+  "residual_errors": 0,
+  "final_key": 168,
+  "ciphertext": "001000011101100111000101011101101111000011100010101001011111000101001101",
+  "decrypted": "HELLO BOB",
+  "note": ""
+}
